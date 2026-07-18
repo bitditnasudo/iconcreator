@@ -8,3 +8,5 @@ launch.bat
 server.js
 tools
 .claude
+package.json
+package-lock.json
