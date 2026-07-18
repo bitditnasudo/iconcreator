@@ -1,0 +1,13 @@
+# secrets
+.env
+
+# dependencies
+node_modules/
+
+# original full-size references (~400MB) — the app uses public/refs/ (512px webp)
+REF/
+
+# local-only launcher artifacts
+*.lnk
+app.ico
+.vercel
