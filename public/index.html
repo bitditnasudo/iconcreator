@@ -72,6 +72,14 @@
   .out img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 24px; }
   .out p { color: var(--muted); font-size: 14px; padding: 0 16px; text-align: center; }
 
+  textarea#desc {
+    background: var(--panel-2); border: 1px solid var(--border); color: var(--text);
+    border-radius: 10px; padding: 11px 12px; font-size: 15px; font-family: inherit;
+    line-height: 1.45; resize: vertical; min-height: 62px; outline: none;
+  }
+  textarea#desc:focus { border-color: var(--accent); }
+  textarea#desc::placeholder { color: var(--muted); }
+
   .btn {
     background: linear-gradient(90deg, var(--accent), var(--accent-2)); color: #fff; border: none;
     border-radius: 10px; padding: 14px; font-size: 15px; font-weight: 600; cursor: pointer;
@@ -115,7 +123,7 @@
 <body>
 <div class="wrap">
   <h1><span>Icon Generator</span></h1>
-  <div class="sub">Upload an app icon → get it redrawn in the design language of the REF collection, masked with the iOS 26 squircle.</div>
+  <div class="sub">Upload an app icon or describe one → get it drawn in the design language of the REF collection, masked with the iOS 26 squircle.</div>
 
   <div class="settings">
     <input id="apiKey" type="password" placeholder="Gemini API key" autocomplete="off" />
@@ -129,12 +137,13 @@
 
   <div class="grid">
     <div class="card">
-      <h2>Source icon</h2>
+      <h2>Source icon &amp; description</h2>
       <div class="drop" id="drop">
         <p id="dropText">Tap to choose an icon,<br>drop it here, or paste (Ctrl+V)</p>
         <img id="preview" hidden alt="" />
       </div>
       <input id="file" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+      <textarea id="desc" placeholder="Describe an icon to create — e.g. “a retro cassette tape in warm orange”. Works on its own, or as extra direction for the icon above."></textarea>
       <button class="btn" id="go" disabled>Generate icon</button>
       <div class="error" id="error" hidden></div>
     </div>
@@ -195,8 +204,8 @@
   })();
 
   // --- prompt (same design-language contract the local server used) ---
-  function buildPrompt(refCount) {
-    return [
+  function buildPrompt(refCount, { hasSource, description }) {
+    const lines = [
       `The first ${refCount} images are REFERENCE app icons. They define the exact design language to follow: modern iOS / macOS style app icons.`,
       ``,
       `Shared traits of the reference style:`,
@@ -206,15 +215,42 @@
       `- Gentle depth: soft inner highlights, subtle embossing or layered elements, light coming from the top.`,
       `- Bold, front-facing central emblem or glyph.`,
       ``,
-      `The LAST image is the SOURCE icon. Redesign it as a brand-new icon in the reference design language:`,
-      `- Keep the source's subject, brand mark / glyph and overall identity recognizable.`,
-      `- PRESERVE THE FULL COMPOSITION of the source icon: the main glyph AND all of its background artwork, patterns, textures and fine details (grids, illustrations, motifs, secondary elements). Do NOT simplify the background into a plain flat gradient — every distinctive detail of the source must survive, re-rendered in the reference style.`,
-      `- Keep the main glyph inside the central safe area (about 70% of the canvas) so the corner mask can never clip it; background detail should extend all the way to the edges.`,
-      `- Re-draw everything with the gradient treatment, lighting and depth style of the references.`,
-      `- Adapt the source's color palette to the softer, richer gradient look of the references while keeping its character.`,
-      `- Do NOT copy any logo or glyph from the reference icons — they are style examples only.`,
-      `- Output exactly one full-bleed square icon, no text or watermark unless the text is part of the source logo itself.`,
-    ].join("\n");
+    ];
+
+    if (hasSource) {
+      lines.push(
+        `The LAST image is the SOURCE icon. Redesign it as a brand-new icon in the reference design language:`,
+        `- Keep the source's subject, brand mark / glyph and overall identity recognizable.`,
+        `- PRESERVE THE FULL COMPOSITION of the source icon: the main glyph AND all of its background artwork, patterns, textures and fine details (grids, illustrations, motifs, secondary elements). Do NOT simplify the background into a plain flat gradient — every distinctive detail of the source must survive, re-rendered in the reference style.`,
+        `- Keep the main glyph inside the central safe area (about 70% of the canvas) so the corner mask can never clip it; background detail should extend all the way to the edges.`,
+        `- Re-draw everything with the gradient treatment, lighting and depth style of the references.`,
+        `- Adapt the source's color palette to the softer, richer gradient look of the references while keeping its character.`,
+        `- Do NOT copy any logo or glyph from the reference icons — they are style examples only.`,
+        `- Output exactly one full-bleed square icon, no text or watermark unless the text is part of the source logo itself.`,
+      );
+      if (description) {
+        lines.push(
+          ``,
+          `ADDITIONAL DIRECTION FROM THE USER — apply it on top of everything above, without breaking the reference style rules:`,
+          description,
+        );
+      }
+    } else {
+      lines.push(
+        `There is no source icon. Design a brand-new app icon from this description:`,
+        ``,
+        description,
+        ``,
+        `- Invent a bold, front-facing central emblem or glyph that expresses the description and reads instantly at small sizes.`,
+        `- Give it a rich, detailed background in the reference style — gradients, subtle patterns, layered depth — reaching all four edges. Do not leave it a plain flat color.`,
+        `- Keep the main glyph inside the central safe area (about 70% of the canvas) so the corner mask can never clip it; background detail should extend all the way to the edges.`,
+        `- Choose a palette that suits the description while matching the softer, richer gradient look of the references.`,
+        `- Do NOT copy any logo or glyph from the reference icons — they are style examples only.`,
+        `- Output exactly one full-bleed square icon, no text or watermark unless the description explicitly asks for text.`,
+      );
+    }
+
+    return lines.join("\n");
   }
 
   async function fetchRefAsBase64(name) {
@@ -241,7 +277,7 @@
   async function callGemini({ apiKey, model, prompt, refs, sourceImg }) {
     const parts = [{ text: prompt }];
     for (const r of refs) parts.push({ inline_data: { mime_type: r.mimeType, data: r.base64 } });
-    parts.push({ inline_data: { mime_type: sourceImg.mimeType, data: sourceImg.base64 } });
+    if (sourceImg) parts.push({ inline_data: { mime_type: sourceImg.mimeType, data: sourceImg.base64 } });
 
     const resp = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
@@ -267,6 +303,10 @@
   }
 
   // --- input handling ---
+  function description() { return $("desc").value.trim(); }
+  function updateGo() { $("go").disabled = !source && !description(); }
+  $("desc").addEventListener("input", updateGo);
+
   function setSource(file) {
     if (!file || !/^image\/(png|jpeg|webp)$/.test(file.type)) return;
     const reader = new FileReader();
@@ -276,7 +316,7 @@
       $("preview").src = dataUrl;
       $("preview").hidden = false;
       $("dropText").hidden = true;
-      $("go").disabled = false;
+      updateGo();
     };
     reader.readAsDataURL(file);
   }
@@ -419,7 +459,8 @@
 
   // --- generation ---
   $("go").addEventListener("click", async () => {
-    if (!source) return;
+    const desc = description();
+    if (!source && !desc) return;
     const apiKey = $("apiKey").value.trim();
     if (!apiKey) {
       $("error").textContent = "Paste your Gemini API key first (top field).";
@@ -437,7 +478,7 @@
       if (!refList) refList = await (await fetch("refs.json")).json();
       const refNames = pickRandom(refList, REF_COUNT);
       const refs = await Promise.all(refNames.map(fetchRefAsBase64));
-      const prompt = buildPrompt(refs.length);
+      const prompt = buildPrompt(refs.length, { hasSource: !!source, description: desc });
 
       const result = await callGemini({ apiKey, model: $("model").value, prompt, refs, sourceImg: source });
 
@@ -453,8 +494,12 @@
       $("error").textContent = err.message;
       $("error").hidden = false;
     } finally {
-      $("go").disabled = false;
+      updateGo();
     }
+  });
+
+  $("desc").addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !$("go").disabled) $("go").click();
   });
 </script>
 </body>
